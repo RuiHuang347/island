@@ -1,0 +1,373 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI 智慧高鐵訂票系統 - 群島全景</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#060e14;color:#e6edf2;font-family:"Microsoft JhengHei",Arial,sans-serif;user-select:none}
+main{width:min(1500px,96%);margin:16px auto}
+.eyebrow{margin:0 0 6px;color:#8da2b0;font-size:13px;font-weight:bold;letter-spacing:3px}
+h1{margin:0 0 12px;font-size:clamp(22px,4vw,34px);color:#fff}
+.toolbar{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:12px}
+button,select,input{font:inherit;border:1px solid #233745;border-radius:11px;padding:8px 14px;color:#fff;background:#11202b}
+button{cursor:pointer}button:hover{background:#1c3242}
+.hint{margin:6px 0 10px;color:#8da2b0;font-size:13px}
+.map-shell{position:relative;overflow:hidden;border-radius:24px;border:1px solid #1a2f3d;height:clamp(520px,68vw,800px)}
+#c{width:100%;height:100%;display:block;cursor:grab}
+.status{position:absolute;bottom:16px;left:18px;color:#c9dbe6;font-size:14px;pointer-events:none;text-shadow:0 1px 4px #000}
+#labels{position:absolute;inset:0;pointer-events:none;overflow:hidden}
+.tag{position:absolute;left:0;top:0;background:#fffdf2;border:2px solid #bda888;padding:5px 12px;border-radius:9px;color:#2b3b2c;font-size:12px;font-weight:bold;cursor:pointer;pointer-events:auto;white-space:nowrap;box-shadow:0 4px 14px rgba(0,0,0,.45)}
+.tag.minor{background:#e8eef2;border-color:#8aa0b0;opacity:.92}
+.tag:hover{background:#ffe3a8}
+dialog{width:min(580px,calc(100vw - 32px));padding:0;border:1px solid #d6ddca;border-radius:24px;background:#fffef8;color:#243e35}
+dialog::backdrop{background:rgba(3,8,12,.78)}
+.pc{position:relative;padding:28px 24px 18px;max-height:85vh;overflow-y:auto}
+.x{position:absolute;top:14px;right:14px;width:32px;height:32px;border-radius:50%;border:none;background:#ecefe4;color:#48604e;font-size:20px;padding:0}
+.card{background:#fff;border:1px solid #e1e6d8;border-radius:16px;padding:16px;margin:14px 0}
+.row{display:flex;align-items:center;gap:10px;margin-bottom:12px;flex-wrap:wrap}
+.card select,.card input{color:#243e35;background:#fff;border-color:#c8d3be}
+.go{background:#ea5b0c;color:#fff;border:none;font-weight:bold;border-radius:8px;padding:8px 16px}
+.go:hover{background:#c94600}
+.al{padding:10px 14px;border-radius:8px;background:#ffebe6;color:#b52b1b;font-size:13px;margin-top:10px}
+.ok{padding:10px 14px;border-radius:8px;background:#eef7ee;color:#2b7336;font-size:13px;margin-top:10px}
+.ti{padding:10px 12px;border-bottom:1px solid #edf1e6;font-size:14px}
+.seat{display:inline-block;padding:6px 14px;background:#335439;color:#fff;border-radius:8px;font-size:16px;font-weight:bold}
+.act{text-align:right;border-top:1px solid #e4e8dc;padding-top:12px;margin-top:14px}
+</style>
+</head>
+<body>
+<main>
+<p class="eyebrow">AI HIGH-SPEED RAIL BOOKING</p>
+<h1>AI 智慧高鐵訂票系統</h1>
+<div class="toolbar">
+<button id="trainBtn">🚅 特寫高鐵列車</button>
+<button id="pauseBtn">⏸ 暫停活動</button>
+<button id="dayBtn">☀ 切換白天</button>
+<button id="fxBtn">✨ 特效：開</button>
+<button id="resetBtn">↗ 回到全景</button>
+</div>
+<p class="hint">拖曳旋轉、滾輪縮放。滑過島嶼會發光，點建築可直接前往，點海面有水波，點高鐵列車會加速。01～06 為高鐵功能島，其餘為說明島。</p>
+<div class="map-shell">
+<canvas id="c"></canvas>
+<div id="labels"></div>
+<div class="status" id="st">高鐵行駛中・點選島嶼標籤飛行前往</div>
+</div>
+</main>
+
+<dialog id="dlg"><div class="pc">
+<button class="x" id="x1">×</button>
+<p class="eyebrow" id="dn"></p>
+<h2 id="dt" style="margin:0 0 8px"></h2>
+<div id="db"></div>
+<div class="act"><button class="go" id="x2" style="background:#4d6052">關閉回到全景</button></div>
+</div></dialog>
+
+<script>
+const stations=['南港','台北','板橋','桃園','新竹','苗栗','台中','彰化','雲林','嘉義','台南','左營'];
+const rates=[0,40,70,160,290,430,700,820,930,1080,1350,1490];
+
+const places=[
+{id:"01",type:"hub",name:"智慧車次調度中心",pos:[0,0],render(c){
+ const o=stations.map(s=>`<option>${s}</option>`).join("");
+ c.innerHTML=`<p>選擇起訖站，可一鍵交換，同站會警告：</p><div class="card"><div class="row"><select id="a">${o}</select><button id="sw">⇄</button><select id="b">${o}</select></div><div id="w"></div></div>`;
+ const a=c.querySelector("#a"),b=c.querySelector("#b"),w=c.querySelector("#w");a.value="台北";b.value="左營";
+ const chk=()=>{if(a.value===b.value)w.innerHTML=`<div class="al">起程站與到達站不可相同</div>`;else{const i=stations.indexOf(a.value),j=stations.indexOf(b.value);w.innerHTML=`<div class="ok">方向：<b>${j>i?"南下":"北上"}</b>｜單程票價：<b>$${Math.abs(rates[j]-rates[i])}</b></div>`}};
+ chk();a.onchange=b.onchange=chk;c.querySelector("#sw").onclick=()=>{[a.value,b.value]=[b.value,a.value];chk()};}},
+{id:"02",type:"lighthouse",name:"全時態班次核心",pos:[-16,-14],render(c){
+ c.innerHTML=`<p>查詢班次（直達、半直達、站站停）：</p><div class="card"><div class="row"><select id="t"><option value="08:00">08:00 之後</option><option value="12:00">12:00 之後</option><option value="18:00">18:00 之後</option><option value="22:30">22:30 之後（跨日）</option></select><button class="go" id="q">產生班次</button></div><div id="l"></div></div>`;
+ const l=c.querySelector("#l");
+ const f=t=>{l.innerHTML=[["109 次","直達車",t,"+45 分"],["613 次","半直達","+15 分","+65 分"],["805 次","站站停","+30 分",t.startsWith("22")?"翌日 00:10":"+80 分"]].map(m=>`<div class="ti"><b>${m[0]}</b>（${m[1]}）出發 ${m[2]} → 抵達 ${m[3]}</div>`).join("")};
+ f("08:00");c.querySelector("#q").onclick=()=>f(c.querySelector("#t").value);}},
+{id:"03",type:"calligraphy",name:"智慧票種試算機",pos:[-20,12],render(c){
+ c.innerHTML=`<p>試算全票與優待票（台北→台中 $660）：</p><div class="card"><div class="row">全票<input id="f" type="number" value="1" min="0" max="10" style="width:64px">優待票($330)<input id="h" type="number" value="0" min="0" max="10" style="width:64px"></div><div>人數 <b id="n">1</b>｜總額 <b id="p" style="color:#c94600">$660</b></div><div id="w"></div></div>`;
+ const f=c.querySelector("#f"),h=c.querySelector("#h");
+ const calc=()=>{const a=+f.value||0,b=+h.value||0;c.querySelector("#n").textContent=a+b;c.querySelector("#p").textContent="$"+(a*660+b*330);c.querySelector("#w").innerHTML=a+b?"":`<div class="al">請至少選 1 張票</div>`};
+ f.oninput=h.oninput=calc;}},
+{id:"04",type:"gear",name:"金流模擬結帳台",pos:[-25,-4],render(c){
+ c.innerHTML=`<p>模擬付款流程：</p><div class="card"><div class="row"><label><input type="radio" name="pt" value="card" checked> 信用卡</label><label><input type="radio" name="pt" value="cash"> 現金取票</label></div><button class="go" id="pay">確認付款</button><div id="fb"></div></div>`;
+ c.querySelector("#pay").onclick=()=>{const fb=c.querySelector("#fb");
+  if(c.querySelector("input[name=pt]:checked").value==="cash"){fb.innerHTML=`<div class="ok">訂票完成，狀態：<b>未付款（發車前取票）</b></div>`;return}
+  fb.innerHTML=`<div class="al" style="background:#eef4fb;color:#1d5a94">授權中...</div>`;
+  setTimeout(()=>fb.innerHTML=`<div class="ok">授權成功，狀態：<b>已付款（信用卡）</b></div>`,1000)};}},
+{id:"05",type:"lab",name:"智慧動態配位艙",pos:[5,-22],render(c){
+ c.innerHTML=`<p>自動配位（A/E 靠窗，C/D 走道，B 中間）：</p><div class="card" style="text-align:center"><button class="go" id="g">隨機配位</button><div id="s" style="margin-top:12px"><span class="seat">03 車廂・08A（靠窗）</span></div></div>`;
+ c.querySelector("#g").onclick=()=>{const car=String(1+Math.floor(Math.random()*12)).padStart(2,"0"),row=String(1+Math.floor(Math.random()*18)).padStart(2,"0"),L="ABCDE"[Math.floor(Math.random()*5)];
+  c.querySelector("#s").innerHTML=`<span class="seat">${car} 車廂・${row}${L}（${L==="A"||L==="E"?"靠窗":L==="B"?"中間":"走道"}）</span>`};}},
+{id:"06",type:"screen",name:"雲端本機查票總部",pos:[20,-10],render(c){
+ c.innerHTML=`<p>以 localStorage 查詢本機訂單：</p><div class="card"><div class="row"><input id="q" placeholder="8 碼代號或手機末 4 碼" style="flex:1"><button class="go" id="d">查詢</button></div><button id="m">＋ 建立測試訂單</button><div id="r"></div></div>`;
+ const q=c.querySelector("#q"),r=c.querySelector("#r");
+ c.querySelector("#m").onclick=()=>{localStorage.setItem("hsr_demo_order",JSON.stringify({code:"A8B9C2D1",phone:"0912345678",train:"115 次 直達車",route:"台北 → 台中",seat:"05 車廂・09A",pay:"已付款（信用卡）"}));q.value="A8B9C2D1";r.innerHTML=`<div class="ok">已建立測試訂單：A8B9C2D1（手機末四碼 5678）</div>`};
+ c.querySelector("#d").onclick=()=>{const raw=localStorage.getItem("hsr_demo_order");if(!raw){r.innerHTML=`<div class="al">尚無訂單，請先建立測試訂單</div>`;return}
+  const o=JSON.parse(raw),v=q.value.trim().toUpperCase();
+  r.innerHTML=(v===o.code||v===o.phone.slice(-4))?`<div class="ok"><b>查詢成功</b><br>代號：${o.code}<br>車次：${o.train}（${o.route}）<br>座位：${o.seat}<br>狀態：${o.pay}</div>`:`<div class="al">查無相符訂單</div>`};}},
+{id:"07",type:"apple",name:"說明島・果園",pos:[33,0],desc:"裝飾用的果園島，展示群島可以放置不同主題的景物。"},
+{id:"08",type:"market",name:"說明島・市集",pos:[22,15],desc:"裝飾用的市集島，以彩色帳篷呈現熱鬧的生活氣氛。"},
+{id:"09",type:"camera",name:"說明島・觀景臺",pos:[6,22],desc:"裝飾用的觀景臺，架設望遠鏡，可眺望整片海灣。"},
+{id:"10",type:"port",name:"說明島・碼頭",pos:[-38,-16],desc:"裝飾用的碼頭島，有吊車與貨櫃，說明群島也有物流往來。"},
+{id:"11",type:"oasis",name:"說明島・外海綠洲",pos:[36,-26],desc:"外海的小綠洲，用來營造群島的遼闊感。"}
+];
+const R={hub:11,lighthouse:7.5,calligraphy:7,gear:6.5,lab:7.5,screen:7,apple:6.5,market:6.5,camera:6.8,port:5.5,oasis:5.5};
+
+const cv=document.getElementById("c"),box0=cv.parentElement;
+const scene=new THREE.Scene();scene.background=new THREE.Color(0x060f17);
+const cam=new THREE.PerspectiveCamera(38,box0.clientWidth/box0.clientHeight,1,1000);
+const homePos=new THREE.Vector3(0,60,76),homeTgt=new THREE.Vector3(0,0,4);cam.position.copy(homePos);
+const rd=new THREE.WebGLRenderer({canvas:cv,antialias:true});
+rd.setSize(box0.clientWidth,box0.clientHeight);rd.setPixelRatio(Math.min(devicePixelRatio,2));
+rd.shadowMap.enabled=true;
+const ctl=new THREE.OrbitControls(cam,cv);ctl.enableDamping=true;ctl.maxPolarAngle=Math.PI/2.18;ctl.minDistance=8;ctl.maxDistance=190;ctl.target.copy(homeTgt);
+const ambient=new THREE.AmbientLight(0xd9e8f5,.8);scene.add(ambient);
+const sun=new THREE.DirectionalLight(0xfff7e6,1.1);sun.position.set(40,75,30);sun.castShadow=true;
+Object.assign(sun.shadow.camera,{left:-80,right:80,top:80,bottom:-80});sun.shadow.mapSize.set(2048,2048);scene.add(sun);
+const moon=new THREE.DirectionalLight(0x447799,.6);moon.position.set(-35,45,-30);scene.add(moon);
+
+const L=(c)=>new THREE.MeshLambertMaterial({color:c});
+const sea=new THREE.Mesh(new THREE.PlaneGeometry(380,380),new THREE.MeshStandardMaterial({color:0x08131a,roughness:.15,metalness:.6}));
+sea.rotation.x=-Math.PI/2;sea.position.y=-.05;scene.add(sea);
+
+const coast=new THREE.Group();
+const hills=new THREE.Mesh(new THREE.CylinderGeometry(88,95,12,32,2,true,0,Math.PI),new THREE.MeshLambertMaterial({color:0x183328,side:THREE.BackSide}));
+hills.rotation.y=Math.PI/2;hills.position.set(0,5,0);coast.add(hills);
+for(let i=0;i<9;i++){const a=.25+i/8*(Math.PI-.5),x=Math.cos(a)*78,z=-Math.sin(a)*78;
+ const h=new THREE.Group();h.position.set(x,1,z);
+ const b=new THREE.Mesh(new THREE.BoxGeometry(2.4,1.6,2),L(0xe6e4d8));b.position.y=.8;h.add(b);
+ const r=new THREE.Mesh(new THREE.ConeGeometry(1.8,1.2,4),L(i%2?0x2e668a:0xbd3a2b));r.position.y=2.2;r.rotation.y=Math.PI/4;h.add(r);coast.add(h);}
+for(let i=0;i<30;i++){const a=.1+i/29*(Math.PI-.2),x=Math.cos(a)*84,z=-Math.sin(a)*84;
+ const t=new THREE.Mesh(new THREE.ConeGeometry(1.2,3.5,6),L(0x142e22));t.position.set(x,3.2,z);coast.add(t);}
+scene.add(coast);
+
+const boats=[];
+function boat(x,z,ry){const g=new THREE.Group();g.position.set(x,.05,z);g.rotation.y=ry;
+ const h=new THREE.Mesh(new THREE.BoxGeometry(1.4,.6,3.2),L(0xffffff));h.position.y=.3;g.add(h);
+ const s=new THREE.Mesh(new THREE.ConeGeometry(1.2,3.2,3),L(0xf5f5f0));s.position.y=2;g.add(s);scene.add(g);boats.push(g)}
+boat(-30,6,0);boat(30,-24,.8);
+const gulls=[];
+for(let i=0;i<5;i++){const g=new THREE.Group();
+ [-1,1].forEach(s=>{const w=new THREE.Mesh(new THREE.BoxGeometry(.8,.04,.25),new THREE.MeshBasicMaterial({color:0xffffff}));w.position.x=s*.4;w.rotation.z=-s*.2;g.add(w)});
+ scene.add(g);gulls.push({g,a:i*1.3,r:14+i*5,h:14+(i%3)*2,s:.004+i*.001})}
+
+const soil=L(0xc4a678),grass=L(0x6e9668),ripple=new THREE.MeshBasicMaterial({color:0x3d7085,transparent:true,opacity:.55});
+function island(x,z,r,h){const g=new THREE.Group();g.position.set(x,0,z);
+ const rp=new THREE.Mesh(new THREE.RingGeometry(r+.2,r+2.2,32),ripple);rp.rotation.x=-Math.PI/2;rp.position.y=.02;g.add(rp);
+ const b1=new THREE.Mesh(new THREE.CylinderGeometry(r,r+.8,h*.5,32),soil);b1.position.y=h*.25;
+ const b2=new THREE.Mesh(new THREE.CylinderGeometry(r-.4,r,h*.5,32),soil);b2.position.y=h*.75;
+ const tp=new THREE.Mesh(new THREE.CylinderGeometry(r-.35,r-.35,.2,32),grass);tp.position.y=h+.08;
+ [b1,b2,tp].forEach(m=>{m.castShadow=m.receiveShadow=true;g.add(m)});scene.add(g)}
+places.forEach(p=>island(p.pos[0],p.pos[1],R[p.type],2.2));
+
+const wood=L(0x5a3e26),rope=L(0x8a7052);
+function bridge(a,b){const pa=places.find(p=>p.id===a),pb=places.find(p=>p.id===b),A=pa.pos,B=pb.pos;
+ const dx=B[0]-A[0],dz=B[1]-A[1],d=Math.hypot(dx,dz),len=d-R[pa.type]-R[pb.type]+1.5;
+ if(len<1)return;
+ const g=new THREE.Group();g.position.set((A[0]+B[0])/2,2.35,(A[1]+B[1])/2);g.rotation.y=Math.atan2(dx,dz);
+ g.add(new THREE.Mesh(new THREE.BoxGeometry(1.6,.15,len),wood));
+ [-.8,.8].forEach(x=>{const r=new THREE.Mesh(new THREE.CylinderGeometry(.04,.04,len),rope);r.rotation.x=Math.PI/2;r.position.set(x,.45,0);g.add(r);
+  [-1,1].forEach(s=>{const p=new THREE.Mesh(new THREE.CylinderGeometry(.08,.08,.8),wood);p.position.set(x,.35,s*len/2);g.add(p)})});
+ scene.add(g)}
+[["01","02"],["01","05"],["01","06"],["01","03"],["01","09"],["01","08"],["01","07"],["02","04"],["04","03"],["02","10"],["06","07"],["07","08"],["08","09"]].forEach(e=>bridge(...e));
+
+function bx(w,h,d,c,x=0,y=0,z=0){const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),L(c));m.position.set(x,y+h/2,z);m.castShadow=true;m.receiveShadow=true;return m}
+function gable(w,h,d,c){const g=new THREE.Group(),hw=w/2,sl=Math.hypot(hw,h),an=Math.atan2(h,hw),m=L(c);
+ const l=new THREE.Mesh(new THREE.BoxGeometry(sl+.3,.35,d+.5),m);l.position.set(-hw/2,h/2,0);l.rotation.z=an;
+ const r=new THREE.Mesh(new THREE.BoxGeometry(sl+.3,.35,d+.5),m);r.position.set(hw/2,h/2,0);r.rotation.z=-an;g.add(l,r);return g}
+let beamGroup=null;
+const build={
+hub(){const g=new THREE.Group();
+ g.add(bx(6.5,4.2,5,0xf0efe6,0,0,-2.5));const r=gable(7,2.2,5.4,0xbd3a2b);r.position.set(0,4.2,-2.5);g.add(r);
+ g.add(bx(2.2,7.5,2.2,0xf0efe6,-3.8,0,-2.5));const sp=new THREE.Mesh(new THREE.ConeGeometry(1.6,2.8,4),L(0xbd3a2b));sp.position.set(-3.8,8.8,-2.5);sp.rotation.y=Math.PI/4;g.add(sp);
+ g.add(bx(4.2,3.2,3.8,0xe8e6d8,3.8,0,1.5));const r2=gable(4.6,1.6,4.2,0x2e668a);r2.position.set(3.8,3.2,1.5);g.add(r2);
+ const f=new THREE.Mesh(new THREE.CylinderGeometry(1.8,2,.4,16),L(0xa8a598));f.position.set(0,.2,3);g.add(f);
+ const w=new THREE.Mesh(new THREE.CylinderGeometry(1.6,1.6,.1,16),new THREE.MeshBasicMaterial({color:0x3d9cb8}));w.position.set(0,.45,3);g.add(w);
+ return [g,10.5]},
+lighthouse(){const g=new THREE.Group();
+ g.add(bx(3.8,2.6,3.2,0xedebe1,-2.5,0,1.2));const r=gable(4.2,1.4,3.6,0xbd3a2b);r.position.set(-2.5,2.6,1.2);g.add(r);
+ const t=new THREE.Group();t.position.set(1.5,0,-.5);
+ for(let i=0;i<5;i++){const s=new THREE.Mesh(new THREE.CylinderGeometry(1.1-i*.12,1.25-i*.12,1.6,16),L(i%2?0xbd3a2b:0xffffff));s.position.y=.8+i*1.6;t.add(s)}
+ const lt=new THREE.Mesh(new THREE.CylinderGeometry(.85,.85,1.1,16),new THREE.MeshBasicMaterial({color:0xffea88}));lt.position.y=8.5;t.add(lt);
+ const cp=new THREE.Mesh(new THREE.ConeGeometry(1.1,.9,16),L(0x222222));cp.position.y=9.5;t.add(cp);
+ const bm=new THREE.Mesh(new THREE.ConeGeometry(2.5,15,16,1,true),new THREE.MeshBasicMaterial({color:0xffea88,transparent:true,opacity:.3,side:THREE.DoubleSide}));
+ bm.position.set(0,8.5,7.5);bm.rotation.x=Math.PI/2;t.add(bm);beamGroup=t;g.add(t);return [g,11]},
+calligraphy(){const g=new THREE.Group();
+ for(let i=0;i<4;i++){const a=i/4*Math.PI*2,c=new THREE.Mesh(new THREE.CylinderGeometry(.12,.12,2.8),L(0x3d3024));c.position.set(Math.cos(a)*1.5,1.4,Math.sin(a)*1.5);g.add(c)}
+ const r=new THREE.Mesh(new THREE.ConeGeometry(2.6,1.6,4),L(0x2e4a66));r.position.y=3.6;r.rotation.y=Math.PI/4;g.add(r);
+ const s=new THREE.Group();s.position.set(-2.8,0,-2.2);
+ const tr=new THREE.Mesh(new THREE.CylinderGeometry(.18,.28,2.2),L(0x544133));tr.position.y=1.1;s.add(tr);
+ const f=new THREE.Mesh(new THREE.DodecahedronGeometry(1.8),L(0xefa7bb));f.position.y=2.8;s.add(f);g.add(s);return [g,6.8]},
+gear(){const g=new THREE.Group();
+ g.add(bx(4.2,3.2,3.6,0xd4ccba,-1.8,0,0));const r=gable(4.6,1.6,4,0x2e668a);r.position.set(-1.8,3.2,0);g.add(r);
+ const t=new THREE.Mesh(new THREE.TorusGeometry(1.6,.45,8,24),L(0x1f9bbd));t.position.set(2.2,2,0);t.rotation.y=.35;g.add(t);return [g,6.8]},
+lab(){const g=new THREE.Group();
+ g.add(bx(5.8,3.8,4.6,0xdfe6e8));const r=gable(6.2,1.8,5,0x25475e);r.position.y=3.8;g.add(r);
+ const a=new THREE.Mesh(new THREE.CylinderGeometry(.05,.08,3.5),L(0x888888));a.position.set(2.2,5.2,0);g.add(a);
+ const f=new THREE.Mesh(new THREE.ConeGeometry(.8,1.6,12),new THREE.MeshLambertMaterial({color:0x66ddaa,transparent:true,opacity:.8}));f.position.set(-2.2,.8,1.8);g.add(f);return [g,7.5]},
+screen(){const g=new THREE.Group();
+ g.add(bx(4.2,3,3.6,0xd4ccba,-1.8,0,0));const r=gable(4.6,1.5,4,0x2e668a);r.position.set(-1.8,3,0);g.add(r);
+ const st=new THREE.Mesh(new THREE.CylinderGeometry(.15,.25,1.6),L(0x333333));st.position.set(2.2,.8,0);g.add(st);
+ const sc=new THREE.Mesh(new THREE.BoxGeometry(3.6,2.4,.25),new THREE.MeshBasicMaterial({color:0x0fa8d6}));sc.position.set(2.2,2.4,0);sc.rotation.y=-.4;g.add(sc);return [g,6.8]},
+apple(){const g=new THREE.Group();
+ const p=new THREE.Mesh(new THREE.BoxGeometry(2.4,4.8,.3),new THREE.MeshStandardMaterial({color:0xd9a8a8,roughness:.2,metalness:.8}));p.position.set(1.5,2.4,0);p.rotation.y=-.3;g.add(p);
+ [-2,-.5].forEach((x,i)=>{const t=new THREE.Mesh(new THREE.DodecahedronGeometry(1.2),L(0x3a6635));t.position.set(x,2.2+i*.4,-1.8);g.add(t);
+  const a=new THREE.Mesh(new THREE.SphereGeometry(.2,8,8),L(0xdd2222));a.position.set(x+.4,2.4+i*.4,-1.2);g.add(a)});return [g,7.2]},
+market(){const g=new THREE.Group();
+ [[-1.8,0xbd3a2b],[1.8,0xebb328]].forEach(([x,c])=>{g.add(bx(2.4,1.2,2.4,0xedebe1,x,0,0));
+  const t=new THREE.Mesh(new THREE.ConeGeometry(1.8,1.4,4),L(c));t.position.set(x,1.9,0);t.rotation.y=Math.PI/4;g.add(t)});return [g,5.5]},
+camera(){const g=new THREE.Group();
+ const b=new THREE.Mesh(new THREE.CylinderGeometry(1.5,1.9,1.8,12),L(0x85888a));b.position.y=.9;g.add(b);
+ const t=new THREE.Mesh(new THREE.CylinderGeometry(.7,.55,3.4,12),L(0x1f262e));t.position.y=2.8;t.rotation.x=.75;g.add(t);return [g,7]},
+port(){const g=new THREE.Group();
+ g.add(bx(.5,6,.5,0xd68029));g.add(bx(.4,.4,5,0xd68029,0,5.8,1.2));
+ g.add(bx(2.2,1.2,1.4,0x2a5f8f,-1.8,0,1.2));g.add(bx(2.2,1.2,1.4,0xbd3a2b,-1.8,1.2,1.2));return [g,7.5]},
+oasis(){const g=new THREE.Group();
+ for(let i=0;i<4;i++){const a=i/4*Math.PI*2,p=new THREE.Mesh(new THREE.ConeGeometry(1.1,3,6),L(0x244234));p.position.set(Math.cos(a)*1.5,1.5,Math.sin(a)*1.5);g.add(p)}return [g,5.5]}
+};
+
+const lab=document.getElementById("labels"),tags=[];
+places.forEach(p=>{const [m,top]=build[p.type]();m.position.set(p.pos[0],2.3,p.pos[1]);scene.add(m);
+ const t=document.createElement("div");t.className="tag"+(p.render?"":" minor");t.textContent=`${p.id} ${p.name}`;t.onclick=()=>focusOpen(p);lab.appendChild(t);
+ tags.push({m,top:top+2.3,t})});
+
+const railZ=38;
+const viaduct=new THREE.Mesh(new THREE.BoxGeometry(150,.5,4),L(0x8a8a86));viaduct.position.set(0,1.6,railZ);scene.add(viaduct);
+for(let x=-70;x<=70;x+=14){const p=new THREE.Mesh(new THREE.CylinderGeometry(.5,.6,1.9,8),L(0x9a9a94));p.position.set(x,.75,railZ);scene.add(p)}
+const ball=new THREE.Mesh(new THREE.BoxGeometry(150,.2,3),L(0x484642));ball.position.set(0,2,railZ);scene.add(ball);
+[-.7,.7].forEach(z=>{const r=new THREE.Mesh(new THREE.BoxGeometry(150,.14,.14),L(0x222222));r.position.set(0,2.17,railZ+z);scene.add(r)});
+const plat=new THREE.Mesh(new THREE.BoxGeometry(26,.5,2),L(0xbdb8a8));plat.position.set(0,1.95,railZ-3);scene.add(plat);
+const canopy=new THREE.Mesh(new THREE.BoxGeometry(26,.2,2.6),L(0xbd3a2b));canopy.position.set(0,4.4,railZ-3);scene.add(canopy);
+[-12,-4,4,12].forEach(x=>{const c=new THREE.Mesh(new THREE.CylinderGeometry(.12,.12,2.4),L(0x555555));c.position.set(x,3.2,railZ-3);scene.add(c)});
+const train=new THREE.Group();
+for(let i=0;i<4;i++){const c=new THREE.Mesh(new THREE.BoxGeometry(4.6,1.5,1.5),new THREE.MeshStandardMaterial({color:0xf5f7fa,roughness:.3}));c.position.set(i*4.8-7.2,3,0);c.castShadow=true;train.add(c);
+ const s=new THREE.Mesh(new THREE.BoxGeometry(4.62,.1,1.52),new THREE.MeshBasicMaterial({color:i===0?0xea5b0c:0x2e668a}));s.position.set(i*4.8-7.2,3.3,0);train.add(s);
+ const w=new THREE.Mesh(new THREE.BoxGeometry(4,.35,1.54),new THREE.MeshBasicMaterial({color:0x223344}));w.position.set(i*4.8-7.2,3.15,0);train.add(w)}
+const nose=new THREE.Mesh(new THREE.ConeGeometry(.78,2.4,4),new THREE.MeshStandardMaterial({color:0xf5f7fa}));
+nose.rotation.z=-Math.PI/2;nose.rotation.x=Math.PI/4;nose.position.set(9.8,3,0);train.add(nose);
+train.position.z=railZ;scene.add(train);
+
+const walkers=[];
+function human(sc,pc){const g=new THREE.Group();
+ const hd=new THREE.Mesh(new THREE.BoxGeometry(.22,.24,.22),L(0xedd3b1));hd.position.y=1.15;g.add(hd);
+ const to=new THREE.Mesh(new THREE.BoxGeometry(.35,.48,.22),L(sc));to.position.y=.75;g.add(to);
+ const legs=[-1,1].map(s=>{const p=new THREE.Group();p.position.set(s*.09,.5,0);const l=new THREE.Mesh(new THREE.BoxGeometry(.1,.5,.12),L(pc));l.position.y=-.25;p.add(l);g.add(p);return p});
+ return{g,legs}}
+function walker(a,b,sc,pc,sp){const A=places.find(p=>p.id===a).pos,B=places.find(p=>p.id===b).pos,h=human(sc,pc);scene.add(h.g);walkers.push({...h,A,B,t:Math.random(),sp})}
+walker("01","02",0xd45d44,0x2e3d52,.0035);walker("01","03",0x3d6ba6,0x222222,.003);walker("02","04",0x448a52,0x3d3024,.0032);walker("01","08",0xebb328,0x2b384a,.0031);walker("01","06",0x8a529e,0x333333,.0029);
+
+let fly=false,t0=0,sc_=new THREE.Vector3(),ec=new THREE.Vector3(),sl_=new THREE.Vector3(),el=new THREE.Vector3(),done=null;
+const st=document.getElementById("st"),dlg=document.getElementById("dlg");
+function flyTo(c,l,cb){sc_.copy(cam.position);ec.copy(c);sl_.copy(ctl.target);el.copy(l);t0=performance.now();fly=true;ctl.enabled=false;done=cb||null;st.textContent="✈ 飛行中…"}
+function focusOpen(p){if(fly)return;flyTo(new THREE.Vector3(p.pos[0]+7,11,p.pos[1]+12),new THREE.Vector3(p.pos[0],3.5,p.pos[1]),()=>{openDlg(p);st.textContent=`已抵達：${p.name}`})}
+function openDlg(p){document.getElementById("dn").textContent=(p.render?"FEATURE / ":"ISLAND / ")+p.id;document.getElementById("dt").textContent=p.name;
+ const b=document.getElementById("db");b.innerHTML="";if(p.render)p.render(b);else b.innerHTML=`<div class="card"><p style="line-height:1.8;margin:0">${p.desc}</p></div>`;dlg.showModal()}
+function back(){if(dlg.open)dlg.close();flyTo(homePos,homeTgt,()=>st.textContent="已回到全景")}
+["x1","x2"].forEach(i=>document.getElementById(i).onclick=back);
+dlg.addEventListener("click",e=>{const r=dlg.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)back()});
+document.getElementById("resetBtn").onclick=back;
+let paused=false;
+document.getElementById("pauseBtn").onclick=e=>{paused=!paused;e.target.textContent=paused?"▶ 繼續活動":"⏸ 暫停活動"};
+document.getElementById("trainBtn").onclick=()=>{if(fly)return;const x=train.position.x;flyTo(new THREE.Vector3(x+9,6,railZ+11),new THREE.Vector3(x,3,railZ),()=>st.textContent="🚅 特寫高鐵列車")};
+addEventListener("resize",()=>{cam.aspect=box0.clientWidth/box0.clientHeight;cam.updateProjectionMatrix();rd.setSize(box0.clientWidth,box0.clientHeight)});
+
+const v=new THREE.Vector3();let tx=-70,td=1,wt=0;
+const ease=t=>t<.5?4*t*t*t:1-Math.pow(-2*t+2,3)/2;
+
+// ================= 互動特效 =================
+const ray=new THREE.Raycaster(),mouse=new THREE.Vector2();
+const fx=places.map((p,i)=>{
+ const ring=new THREE.Mesh(new THREE.RingGeometry(R[p.type]+.3,R[p.type]+1.2,48),new THREE.MeshBasicMaterial({color:0xffd27a,transparent:true,opacity:0,side:THREE.DoubleSide}));
+ ring.rotation.x=-Math.PI/2;ring.position.set(p.pos[0],.1,p.pos[1]);scene.add(ring);
+ return{ring,m:tags[i].m,g:0}});
+let hover=-1,idle=0,boost=1,boostT=0,down=null;
+
+function pick(e){const r=cv.getBoundingClientRect();
+ mouse.set((e.clientX-r.left)/r.width*2-1,-((e.clientY-r.top)/r.height)*2+1);ray.setFromCamera(mouse,cam);
+ for(let i=0;i<fx.length;i++)if(ray.intersectObject(fx[i].m,true).length)return i;return -1}
+cv.addEventListener("mousemove",e=>{hover=pick(e);cv.style.cursor=hover>=0?"pointer":"grab"});
+tags.forEach((o,i)=>{o.t.addEventListener("mouseenter",()=>hover=i);o.t.addEventListener("mouseleave",()=>hover=-1)});
+["pointerdown","wheel","keydown"].forEach(ev=>addEventListener(ev,()=>idle=0,{passive:true}));
+cv.addEventListener("pointerdown",e=>down=[e.clientX,e.clientY]);
+cv.addEventListener("pointerup",e=>{
+ if(!down||Math.hypot(e.clientX-down[0],e.clientY-down[1])>5)return;
+ const i=pick(e);if(i>=0){focusOpen(places[i]);return}
+ if(ray.intersectObject(train,true).length){boost=3.2;boostT=3;st.textContent="🚅 高鐵加速衝刺！";return}
+ const h=ray.intersectObject(sea)[0];if(h)addRipple(h.point)});
+
+const ripples=[];
+function addRipple(pt){const m=new THREE.Mesh(new THREE.RingGeometry(.5,.8,40),new THREE.MeshBasicMaterial({color:0x8fd3ee,transparent:true,opacity:.85,side:THREE.DoubleSide}));
+ m.rotation.x=-Math.PI/2;m.position.set(pt.x,.12,pt.z);scene.add(m);ripples.push({m,t:0})}
+
+const FN=140,fbase=[],fpos=new Float32Array(FN*3);
+for(let i=0;i<FN;i++){const p=places[i%places.length],a=Math.random()*6.28,r=Math.random()*R[p.type];
+ fbase.push([p.pos[0]+Math.cos(a)*r,3.5+Math.random()*5,p.pos[1]+Math.sin(a)*r,Math.random()*6.28])}
+const fgeo=new THREE.BufferGeometry();fgeo.setAttribute("position",new THREE.BufferAttribute(fpos,3));
+const flies=new THREE.Points(fgeo,new THREE.PointsMaterial({color:0xfff2a0,size:.35,transparent:true,opacity:.9,blending:THREE.AdditiveBlending,depthWrite:false}));
+flies.frustumCulled=false;scene.add(flies);
+
+const WN=70,wpos=new Float32Array(WN*3),wv=[];
+for(let i=0;i<WN;i++)wv.push({x:0,y:2.8,z:3,vx:0,vy:0,vz:0,l:Math.random()});
+const wgeo=new THREE.BufferGeometry();wgeo.setAttribute("position",new THREE.BufferAttribute(wpos,3));
+const spray=new THREE.Points(wgeo,new THREE.PointsMaterial({color:0xa8e4ff,size:.22,transparent:true,opacity:.9,depthWrite:false}));
+spray.frustumCulled=false;scene.add(spray);
+
+let dayT=0,dayGoal=0,fxOn=true;
+const nBg=new THREE.Color(0x060f17),dBg=new THREE.Color(0x8ecbe8),nSea=new THREE.Color(0x08131a),dSea=new THREE.Color(0x2d7f9b);
+document.getElementById("dayBtn").onclick=e=>{dayGoal=1-dayGoal;e.target.textContent=dayGoal?"🌙 切換夜晚":"☀ 切換白天"};
+document.getElementById("fxBtn").onclick=e=>{fxOn=!fxOn;flies.visible=spray.visible=fxOn;e.target.textContent="✨ 特效："+(fxOn?"開":"關")};
+
+new MutationObserver(ms=>{ms.forEach(m=>m.addedNodes.forEach(n=>{
+ if(fxOn&&n.nodeType===1&&n.classList.contains("ok")&&/成功|完成|已建立/.test(n.textContent))confetti()}))})
+ .observe(document.getElementById("db"),{childList:true,subtree:true});
+function confetti(){const cols=["#ea5b0c","#2e668a","#ebb328","#448a52","#d45d44","#8a529e"],r=dlg.getBoundingClientRect();
+ for(let i=0;i<36;i++){const d=document.createElement("div");
+  d.style.cssText=`position:fixed;left:${r.left+r.width/2}px;top:${r.top+r.height*.4}px;width:8px;height:12px;background:${cols[i%6]};pointer-events:none;z-index:9999;border-radius:2px`;
+  dlg.appendChild(d);
+  const dx=(Math.random()-.5)*420,dy=-80-Math.random()*220;
+  d.animate([{transform:"translate(0,0) rotate(0)",opacity:1},{transform:`translate(${dx}px,${dy}px) rotate(${Math.random()*360}deg)`,opacity:1,offset:.4},{transform:`translate(${dx*1.2}px,${dy+420}px) rotate(${Math.random()*720}deg)`,opacity:0}],{duration:1400+Math.random()*600,easing:"ease-out"}).onfinish=()=>d.remove()}}
+
+function fxUpdate(){
+ const t=performance.now()/1000;
+ fx.forEach((o,i)=>{o.g+=((i===hover?1:0)-o.g)*.15;
+  o.ring.material.opacity=o.g*(.55+.25*Math.sin(t*5));o.ring.scale.setScalar(1+o.g*.04*Math.sin(t*5));
+  o.m.scale.setScalar(1+o.g*.06)});
+ for(let i=ripples.length-1;i>=0;i--){const r=ripples[i];r.t+=.02;r.m.scale.setScalar(1+r.t*14);r.m.material.opacity=.85*(1-r.t);
+  if(r.t>=1){scene.remove(r.m);ripples.splice(i,1)}}
+ dayT+=(dayGoal-dayT)*.05;
+ scene.background.copy(nBg).lerp(dBg,dayT);sea.material.color.copy(nSea).lerp(dSea,dayT);
+ ambient.intensity=.8+.55*dayT;sun.intensity=1.1+.6*dayT;moon.intensity=.6*(1-dayT);
+ flies.material.opacity=.9*(1-dayT*.85);
+ if(boostT>0&&!paused){boostT-=1/60;tx+=td*.22*(boost-1);if(boostT<=0)boost=1}
+ idle+=1/60;ctl.autoRotate=idle>10&&!fly&&!dlg.open&&!paused;ctl.autoRotateSpeed=.4;
+ if(paused)return;
+ for(let i=0;i<FN;i++){const b=fbase[i];fpos[i*3]=b[0]+Math.sin(t*.6+b[3])*1.4;fpos[i*3+1]=b[1]+Math.sin(t*1.1+b[3]*2)*.8;fpos[i*3+2]=b[2]+Math.cos(t*.5+b[3])*1.4}
+ fgeo.attributes.position.needsUpdate=true;
+ wv.forEach((p,i)=>{p.l+=.025;
+  if(p.l>=1){p.l=0;p.x=0;p.y=2.8;p.z=3;const a=Math.random()*6.28,s=.02+Math.random()*.03;p.vx=Math.cos(a)*s;p.vz=Math.sin(a)*s;p.vy=.12+Math.random()*.05}
+  p.vy-=.006;p.x+=p.vx;p.y+=p.vy;p.z+=p.vz;if(p.y<2.7)p.y=2.7;
+  wpos[i*3]=p.x;wpos[i*3+1]=p.y;wpos[i*3+2]=p.z});
+ wgeo.attributes.position.needsUpdate=true;
+}
+
+(function loop(){requestAnimationFrame(loop);
+ if(!paused){
+  if(beamGroup)beamGroup.rotation.y+=.02;
+  wt+=.05;const sw=Math.sin(wt*8)*.45;
+  walkers.forEach(w=>{w.legs[0].rotation.x=sw;w.legs[1].rotation.x=-sw;w.t=(w.t+w.sp)%1;
+   w.g.position.set(w.A[0]+(w.B[0]-w.A[0])*w.t,2.4,w.A[1]+(w.B[1]-w.A[1])*w.t);w.g.rotation.y=Math.atan2(w.B[0]-w.A[0],w.B[1]-w.A[1])});
+  gulls.forEach(b=>{b.a+=b.s;b.g.position.set(Math.cos(b.a)*b.r,b.h,Math.sin(b.a)*b.r);b.g.rotation.y=-b.a});
+  boats.forEach((b,i)=>b.position.y=.05+Math.sin(wt+i)*.08);
+  tx+=.22*td;if(tx>70){tx=70;td=-1}if(tx<-70){tx=-70;td=1}
+  train.position.x=tx;train.rotation.y=td===1?0:Math.PI;
+ }
+ if(fly){const p=Math.min((performance.now()-t0)/1100,1),e=ease(p);cam.position.lerpVectors(sc_,ec,e);ctl.target.lerpVectors(sl_,el,e);
+  if(p>=1){fly=false;ctl.enabled=true;if(done){const f=done;done=null;f()}}}
+ fxUpdate();
+ ctl.update();
+ tags.forEach(o=>{o.m.getWorldPosition(v);v.y=o.top;v.project(cam);
+  if(v.z<1){o.t.style.display="block";o.t.style.transform=`translate(${(v.x*.5+.5)*box0.clientWidth}px,${(-v.y*.5+.5)*box0.clientHeight}px) translate(-50%,-100%)`}else o.t.style.display="none"});
+ rd.render(scene,cam);
+})();
+</script>
+</body>
+</html>
